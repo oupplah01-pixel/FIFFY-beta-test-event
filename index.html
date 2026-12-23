@@ -4025,20 +4025,19 @@ body.quality-extreme.beat-glass-on[data-beat-intensity="high"] .fiffy-beat-hit {
 #fiffyFireworksCanvas{position:fixed;inset:0;width:100%;height:100%;z-index:24999;pointer-events:none;mix-blend-mode:screen}
 @media(prefers-reduced-motion:reduce){#fiffySnowCanvas,#fiffyFireworksCanvas{display:none!important}}
 </style>
-<script id="fiffy-snow-engine-v5">
+<script id="fiffy-snow-engine-v7">
 (()=>{
  'use strict';
  if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
  const canvas=document.createElement('canvas');canvas.id='fiffySnowCanvas';document.body.appendChild(canvas);
  const ctx=canvas.getContext('2d',{alpha:true});if(!ctx)return;
- let w=0,h=0,dpr=1,flakes=[],surfaces=[],debris=[],raf=0,last=0,paused=document.hidden,wind=0,windTarget=0;
+ let w=0,h=0,dpr=1,flakes=[],surfaces=[],debris=[],raf=0,last=0,paused=document.hidden,wind=0,windTarget=0,lastBeat=0;
  const rand=(a,b)=>Math.random()*(b-a)+a;
- const selectors='.hero,.quick-card,.glass,.sidebar,.topbar,.player,.track,.nav,.chip,.icon-btn,.small-btn';
+ const selectors='.hero,.quick-card,.glass,.sidebar,.topbar,.player,.track,.nav,.chip,.icon-btn,.small-btn,.mini-player,.player-bar,.music-player,.library-card';
  function resize(){
-  dpr=Math.min(devicePixelRatio||1,1.5);w=innerWidth;h=innerHeight;
+  dpr=Math.min(devicePixelRatio||1,1.35);w=innerWidth;h=innerHeight;
   canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);
-  canvas.style.width=w+'px';canvas.style.height=h+'px';ctx.setTransform(dpr,0,0,dpr,0,0);
-  scan();
+  canvas.style.width=w+'px';canvas.style.height=h+'px';ctx.setTransform(dpr,0,0,dpr,0,0);scan();
  }
  function scan(){
   const old=new Map(surfaces.map(s=>[s.el,s]));
@@ -4046,105 +4045,167 @@ body.quality-extreme.beat-glass-on[data-beat-intensity="high"] .fiffy-beat-hit {
   document.querySelectorAll(selectors).forEach(el=>{
    const r=el.getBoundingClientRect();
    if(r.width<45||r.height<12||r.bottom<0||r.top>h)return;
-   const prev=old.get(el),bins=Math.max(8,Math.min(100,Math.ceil(r.width/7)));
+   const prev=old.get(el),bins=Math.max(12,Math.min(180,Math.ceil(r.width/5)));
    surfaces.push({el,left:r.left,right:r.right,top:r.top,width:r.width,bins,
-    depth:prev?prev.depth:Array(bins).fill(0),lastTop:r.top});
+    depth:prev?prev.depth:Array(bins).fill(0),lastRect:prev?prev.lastRect:null});
   });
  }
- function spawn(initial=false){
-  flakes.push({x:rand(-10,w+10),y:initial?rand(0,h):rand(-45,-8),r:rand(1.1,2.7),
-   vy:rand(.7,1.8),vx:rand(-.25,.25),phase:rand(0,6.28),rot:rand(0,6.28),spin:rand(-.025,.025)});
+ function updateSurfaceRects(){
+  for(const s of surfaces){
+   if(!s.el.isConnected)continue;
+   const r=s.el.getBoundingClientRect();
+   s.left=r.left;s.right=r.right;s.top=r.top;s.width=r.width;
+   // If a UI element is dragged or shifted, its snow cap follows its live position.
+   if(s.lastRect){
+    const dx=r.left-s.lastRect.left,dy=r.top-s.lastRect.top;
+    if(Math.abs(dx)>1||Math.abs(dy)>1){
+     const movement=Math.hypot(dx,dy);
+     const beatActive=document.body.classList.contains('quality-extreme')&&document.body.classList.contains('beat-pulse');
+     if(beatActive&&movement>1.15&&performance.now()-lastBeat>42){
+      lastBeat=performance.now();
+      const strength=Math.min(2.2,movement*.16);
+      const before=s.depth.reduce((a,b)=>a+b,0);
+      s.depth=s.depth.map(v=>v*(1-Math.min(.82,.28+strength*.2)));
+      const count=Math.min(20,Math.max(2,Math.round(before*.018*strength)));
+      for(let i=0;i<count;i++)debris.push({x:rand(r.left,r.right),y:r.top-rand(0,7),
+       vx:rand(-2.7,2.7)*strength,vy:rand(-3.8,-1.1)*strength,gravity:rand(.12,.2),
+       r:rand(1.5,3.4),life:0,max:rand(45,82),rot:rand(0,6.28),spin:rand(-.1,.1)});
+     }else{
+      s.depth=s.depth.map(v=>Math.max(0,v-Math.min(1.2,movement*.018)));
+     }
+    }
+   }
+   s.lastRect={left:r.left,top:r.top,width:r.width,height:r.height};
+  }
  }
- for(let i=0;i<Math.min(125,Math.round(innerWidth/7));i++)spawn(true);
- function snowflake(p){
-  ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.rot);
-  ctx.strokeStyle='rgba(250,253,255,.9)';ctx.lineWidth=Math.max(.65,p.r*.42);
-  ctx.lineCap='round';ctx.shadowColor='rgba(225,242,255,.7)';ctx.shadowBlur=3;
-  ctx.beginPath();
-  for(let k=0;k<6;k++){const a=k*Math.PI/3;ctx.moveTo(0,0);ctx.lineTo(Math.cos(a)*p.r*1.5,Math.sin(a)*p.r*1.5)}
-  ctx.stroke();ctx.restore();
+ function spawn(initial=false){
+  flakes.push({x:rand(-12,w+12),y:initial?rand(0,h):rand(-35,-8),r:rand(2.2,4.1),
+   vy:rand(.72,1.55),vx:rand(-.22,.22),phase:rand(0,6.28),rot:rand(0,6.28),spin:rand(-.018,.018)});
+ }
+ for(let i=0;i<Math.min(105,Math.round(innerWidth/9));i++)spawn(true);
+ function drawSnowflake(p,alpha=1){
+  ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.rot);ctx.globalAlpha=alpha;
+  ctx.strokeStyle='rgba(250,253,255,.94)';ctx.lineWidth=Math.max(1,p.r*.34);
+  ctx.lineCap='round';ctx.shadowColor='rgba(225,242,255,.72)';ctx.shadowBlur=4;
+  for(let k=0;k<6;k++){
+   const a=k*Math.PI/3,ex=Math.cos(a)*p.r*1.45,ey=Math.sin(a)*p.r*1.45;
+   ctx.beginPath();ctx.moveTo(-ex*.12,-ey*.12);ctx.lineTo(ex,ey);ctx.stroke();
+   const bx=Math.cos(a)*p.r*.82,by=Math.sin(a)*p.r*.82;
+   for(const side of [-1,1]){
+    ctx.beginPath();ctx.moveTo(bx,by);
+    ctx.lineTo(bx-Math.cos(a-side*.72)*p.r*.42,by-Math.sin(a-side*.72)*p.r*.42);ctx.stroke();
+   }
+  }
+  ctx.restore();ctx.globalAlpha=1;
  }
  function addToSurface(s,x){
   const idx=Math.max(0,Math.min(s.bins-1,Math.floor((x-s.left)/Math.max(1,s.width)*s.bins)));
-  s.depth[idx]=Math.min(10,s.depth[idx]+rand(.45,1.05));
+  const mound=rand(1.2,2.1);
+  for(let k=-3;k<=3;k++){
+   const j=idx+k;if(j<0||j>=s.bins)continue;
+   const weight=[.16,.38,.7,1,.7,.38,.16][k+3];
+   s.depth[j]=Math.min(16,s.depth[j]+mound*weight);
+  }
  }
  function drawAccumulation(s){
-  const r=s.el.getBoundingClientRect();
-  if(r.width<20||r.bottom<0||r.top>h)return;
-  s.left=r.left;s.width=r.width;s.top=r.top;s.right=r.right;
-  const d=s.depth;
-  if(!d.some(v=>v>.25))return;
-  ctx.beginPath();ctx.moveTo(r.left,r.top+1);
-  for(let i=0;i<d.length;i++){
-   const xx=r.left+(i/(d.length-1))*r.width;
-   const yy=r.top+1-d[i];
-   ctx.lineTo(xx,yy);
+  if(!s.el.isConnected||s.width<20||s.top>h||s.top+s.el.getBoundingClientRect().height<0)return;
+  const d=s.depth;if(!d.some(v=>v>.65))return;
+  const smooth=d.map((v,i)=>d[Math.max(0,i-2)]*.1+d[Math.max(0,i-1)]*.2+v*.4+d[Math.min(d.length-1,i+1)]*.2+d[Math.min(d.length-1,i+2)]*.1);
+  const base=s.top+1;
+  ctx.beginPath();ctx.moveTo(s.left,base);
+  for(let i=0;i<smooth.length;i++){
+   const xx=s.left+i/(smooth.length-1)*s.width, yy=base-Math.max(.8,smooth[i]);
+   if(i===0)ctx.lineTo(xx,yy);else{
+    const px=s.left+(i-1)/(smooth.length-1)*s.width,py=base-Math.max(.8,smooth[i-1]);
+    ctx.quadraticCurveTo(px,py,(px+xx)/2,(py+yy)/2);
+   }
   }
-  for(let i=d.length-1;i>=0;i--){
-   const xx=r.left+(i/(d.length-1))*r.width;
-   ctx.lineTo(xx,r.top+1);
+  ctx.lineTo(s.right,base);ctx.closePath();
+  const g=ctx.createLinearGradient(0,s.top-17,0,base+2);
+  g.addColorStop(0,'rgba(255,255,255,1)');g.addColorStop(.32,'rgba(250,253,255,.99)');
+  g.addColorStop(.75,'rgba(232,244,252,.95)');g.addColorStop(1,'rgba(196,222,241,.72)');
+  ctx.fillStyle=g;ctx.shadowColor='rgba(224,243,255,.78)';ctx.shadowBlur=6;ctx.fill();ctx.shadowBlur=0;
+ }
+ function shakeSnow(strength=1){
+  for(const s of surfaces){
+   const r=s.el.getBoundingClientRect();
+   const total=s.depth.reduce((a,b)=>a+b,0);
+   if(total<2)continue;
+   const loss=Math.min(.9,strength*rand(.35,.78));
+   s.depth=s.depth.map(v=>v*(1-loss));
+   const count=Math.min(42,Math.max(3,Math.round(total*strength*.055)));
+   for(let i=0;i<count;i++){
+    const xx=rand(r.left,r.right);
+    debris.push({x:xx,y:r.top-rand(0,Math.max(2,Math.min(13,strength*8))),
+     vx:rand(-3.2,3.2)*strength,vy:rand(-3.5,-.7)*strength,
+     gravity:rand(.12,.2),r:rand(1.5,3.6),life:0,max:rand(48,95),rot:rand(0,6.28),spin:rand(-.12,.12)});
+   }
   }
-  ctx.closePath();
-  const g=ctx.createLinearGradient(0,r.top-11,0,r.top+2);
-  g.addColorStop(0,'rgba(255,255,255,.98)');g.addColorStop(.55,'rgba(239,248,255,.94)');g.addColorStop(1,'rgba(205,229,246,.45)');
-  ctx.fillStyle=g;ctx.shadowColor='rgba(218,239,255,.55)';ctx.shadowBlur=5;ctx.fill();ctx.shadowBlur=0;
  }
  function scatter(px,py){
   for(const s of surfaces){
    const r=s.el.getBoundingClientRect();
-   if(px>=r.left-12&&px<=r.right+12&&Math.abs(py-r.top)<42){
+   if(px>=r.left-14&&px<=r.right+14&&Math.abs(py-r.top)<48){
     const before=s.depth.reduce((a,b)=>a+b,0);
-    s.depth=s.depth.map(v=>Math.max(0,v-rand(2.2,5.5)));
-    const removed=Math.max(0,before-s.depth.reduce((a,b)=>a+b,0));
-    const pieces=Math.min(28,Math.max(5,Math.round(removed*1.4)));
-    for(let i=0;i<pieces;i++){
-     const xx=rand(Math.max(r.left,px-65),Math.min(r.right,px+65));
-     debris.push({x:xx,y:r.top-rand(0,5),vx:rand(-2.7,2.7),vy:rand(-2.4,.8),
-       gravity:rand(.10,.19),r:rand(1.2,3.1),life:0,max:rand(55,100),rot:rand(0,6.28),spin:rand(-.09,.09)});
-    }
+    s.depth=s.depth.map(v=>Math.max(0,v-rand(2.8,6.5)));
+    const removed=before-s.depth.reduce((a,b)=>a+b,0);
+    const pieces=Math.min(36,Math.max(4,Math.round(removed*.12)));
+    for(let i=0;i<pieces;i++)debris.push({x:rand(r.left,r.right),y:r.top-rand(0,7),
+     vx:rand(-2.8,2.8),vy:rand(-3.2,-.8),gravity:rand(.12,.2),r:rand(1.5,3.4),
+     life:0,max:rand(52,100),rot:rand(0,6.28),spin:rand(-.1,.1)});
    }
-  }
-  for(const p of flakes){
-   if(Math.hypot(p.x-px,p.y-py)<65){p.vx+=rand(-2.5,2.5);p.vy=rand(-2.8,-.7);p.y-=rand(2,9)}
   }
  }
  function frame(t){
   if(paused){raf=0;return}
   const dt=Math.min(2,(t-last||16.7)/16.7);last=t;
-  if(Math.random()<.003)windTarget=rand(-.75,.75);
+  if(Math.random()<.003)windTarget=rand(-.65,.65);
   wind+=(windTarget-wind)*.012*dt;
-  ctx.clearRect(0,0,w,h);
-  if(flakes.length<Math.min(150,Math.round(w/6)))spawn();
+  updateSurfaceRects();ctx.clearRect(0,0,w,h);
+  if(flakes.length<Math.min(120,Math.round(w/8)))spawn();
   for(let i=flakes.length-1;i>=0;i--){
-   const p=flakes[i];p.x+=(p.vx+wind+Math.sin(p.phase+t*.0007)*.22)*dt;p.y+=p.vy*dt;p.rot+=p.spin*dt;
+   const p=flakes[i];p.x+=(p.vx+wind+Math.sin(p.phase+t*.0007)*.2)*dt;
+   p.y+=p.vy*dt;p.rot+=p.spin*dt;
    let landed=false;
    for(const s of surfaces){
     if(p.x>=s.left&&p.x<=s.right&&p.y>=s.top-1&&p.y<=s.top+Math.max(1,p.vy*dt+1)){
      addToSurface(s,p.x);landed=true;break;
     }
    }
-   if(!landed)snowflake(p);
-   if(landed||p.y>h+10||p.x<-30||p.x>w+30)flakes.splice(i,1);
+   if(!landed)drawSnowflake(p);
+   if(landed||p.y>h+10||p.x<-35||p.x>w+35)flakes.splice(i,1);
   }
   surfaces.forEach(drawAccumulation);
   for(let i=debris.length-1;i>=0;i--){
    const p=debris[i];p.life+=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=p.gravity*dt;p.vx*=.994;p.rot+=p.spin*dt;
    ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.rot);
-   ctx.fillStyle='rgba(248,252,255,'+Math.max(0,1-p.life/p.max)+')';
-   ctx.shadowColor='rgba(225,242,255,.7)';ctx.shadowBlur=4;
+   ctx.fillStyle='rgba(248,252,255,'+Math.max(0,1-p.life/p.max)+')';ctx.shadowColor='rgba(225,242,255,.75)';ctx.shadowBlur=4;
    ctx.beginPath();ctx.ellipse(0,0,p.r,p.r*.72,0,0,Math.PI*2);ctx.fill();ctx.restore();
    if(p.life>=p.max||p.y>h+15)debris.splice(i,1);
   }
   raf=requestAnimationFrame(frame);
  }
- let scanTimer=setInterval(scan,1800);
+ function onBeatClass(){
+  const body=document.body;
+  if(body.classList.contains('quality-extreme')&&body.classList.contains('beat-pulse')){
+   const now=performance.now();if(now-lastBeat>90){lastBeat=now;shakeSnow(1.25)}
+  }
+ }
+ const observer=new MutationObserver(()=>{
+  if(document.body.classList.contains('quality-extreme')&&document.body.classList.contains('beat-pulse')){
+   const now=performance.now();if(now-lastBeat>100){lastBeat=now;shakeSnow(1.1)}
+  }
+ });
+ observer.observe(document.body,{attributes:true,attributeFilter:['class']});
+ let scanTimer=setInterval(scan,700);
+ window.addEventListener('scroll',scan,{passive:true,capture:true});
  window.addEventListener('resize',resize,{passive:true});
  window.addEventListener('pointerdown',e=>scatter(e.clientX,e.clientY),{passive:true});
  window.addEventListener('pointermove',e=>{if(e.buttons)scatter(e.clientX,e.clientY)},{passive:true});
  document.addEventListener('visibilitychange',()=>{
   paused=document.hidden;
   if(paused){if(raf)cancelAnimationFrame(raf);raf=0}
-  else if(!raf){last=performance.now();raf=requestAnimationFrame(frame);scan()}
+  else if(!raf){last=performance.now();scan();raf=requestAnimationFrame(frame)}
  });
  resize();last=performance.now();raf=requestAnimationFrame(frame);
 })();
