@@ -4023,226 +4023,239 @@ body.quality-extreme.beat-glass-on[data-beat-intensity="high"] .fiffy-beat-hit {
 <style id="fiffy-winter-effects-v3">
 #fiffySnowCanvas{position:fixed;inset:0;width:100%;height:100%;z-index:24998;pointer-events:none}
 #fiffyFireworksCanvas{position:fixed;inset:0;width:100%;height:100%;z-index:24999;pointer-events:none;mix-blend-mode:screen}
-@media(prefers-reduced-motion:reduce){#fiffySnowCanvas,#fiffyFireworksCanvas{display:none!important}}
+@media(prefers-reduced-motion:reduce){#fiffySnowCanvas{display:none!important}}
 </style>
-<script id="fiffy-snow-engine-v7">
+<script id="fiffy-snow-engine-v8">
 (()=>{
  'use strict';
  if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
- const canvas=document.createElement('canvas');canvas.id='fiffySnowCanvas';document.body.appendChild(canvas);
+ const canvas=document.createElement('canvas');canvas.id='fiffySnowCanvas';
+ Object.assign(canvas.style,{position:'fixed',inset:'0',width:'100%',height:'100%',zIndex:'24998',pointerEvents:'none'});
+ document.body.appendChild(canvas);
  const ctx=canvas.getContext('2d',{alpha:true});if(!ctx)return;
  let w=0,h=0,dpr=1,flakes=[],surfaces=[],debris=[],raf=0,last=0,paused=document.hidden,wind=0,windTarget=0,lastBeat=0;
  const rand=(a,b)=>Math.random()*(b-a)+a;
- const selectors='.hero,.quick-card,.glass,.sidebar,.topbar,.player,.track,.nav,.chip,.icon-btn,.small-btn,.mini-player,.player-bar,.music-player,.library-card';
+ // Only real, visible UI panels. Never put snow on the greeting/header or empty page regions.
+ const selector='.sidebar.glass,.hero.glass,.quick-card.glass,.player.glass,.track';
  function resize(){
   dpr=Math.min(devicePixelRatio||1,1.35);w=innerWidth;h=innerHeight;
   canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);
-  canvas.style.width=w+'px';canvas.style.height=h+'px';ctx.setTransform(dpr,0,0,dpr,0,0);scan();
+  ctx.setTransform(dpr,0,0,dpr,0,0);refreshSurfaces();
  }
- function scan(){
-  const old=new Map(surfaces.map(s=>[s.el,s]));
-  surfaces=[];
-  document.querySelectorAll(selectors).forEach(el=>{
+ function refreshSurfaces(){
+  const previous=new Map(surfaces.map(s=>[s.el,s]));
+  const next=[];
+  document.querySelectorAll(selector).forEach(el=>{
+   if(!el.isConnected)return;
    const r=el.getBoundingClientRect();
-   if(r.width<45||r.height<12||r.bottom<0||r.top>h)return;
-   const prev=old.get(el),bins=Math.max(12,Math.min(180,Math.ceil(r.width/5)));
-   surfaces.push({el,left:r.left,right:r.right,top:r.top,width:r.width,bins,
-    depth:prev?prev.depth:Array(bins).fill(0),lastRect:prev?prev.lastRect:null});
+   if(r.width<65||r.height<24||r.bottom<0||r.top>h||r.right<0||r.left>w)return;
+   const bins=Math.max(18,Math.min(220,Math.ceil(r.width/4)));
+   const old=previous.get(el);
+   let depth=Array(bins).fill(0);
+   if(old&&old.depth.length){
+    for(let i=0;i<bins;i++)depth[i]=old.depth[Math.min(old.depth.length-1,Math.round(i/(bins-1)*(old.depth.length-1)))]||0;
+   }
+   next.push({el,left:r.left,right:r.right,top:r.top,width:r.width,height:r.height,bins,depth,lastLeft:r.left,lastTop:r.top});
   });
+  surfaces=next;
  }
- function updateSurfaceRects(){
+ function syncRects(){
   for(const s of surfaces){
    if(!s.el.isConnected)continue;
    const r=s.el.getBoundingClientRect();
-   s.left=r.left;s.right=r.right;s.top=r.top;s.width=r.width;
-   // If a UI element is dragged or shifted, its snow cap follows its live position.
-   if(s.lastRect){
-    const dx=r.left-s.lastRect.left,dy=r.top-s.lastRect.top;
-    if(Math.abs(dx)>1||Math.abs(dy)>1){
-     const movement=Math.hypot(dx,dy);
-     const beatActive=document.body.classList.contains('quality-extreme')&&document.body.classList.contains('beat-pulse');
-     if(beatActive&&movement>1.15&&performance.now()-lastBeat>42){
-      lastBeat=performance.now();
-      const strength=Math.min(2.2,movement*.16);
-      const before=s.depth.reduce((a,b)=>a+b,0);
-      s.depth=s.depth.map(v=>v*(1-Math.min(.82,.28+strength*.2)));
-      const count=Math.min(20,Math.max(2,Math.round(before*.018*strength)));
-      for(let i=0;i<count;i++)debris.push({x:rand(r.left,r.right),y:r.top-rand(0,7),
-       vx:rand(-2.7,2.7)*strength,vy:rand(-3.8,-1.1)*strength,gravity:rand(.12,.2),
-       r:rand(1.5,3.4),life:0,max:rand(45,82),rot:rand(0,6.28),spin:rand(-.1,.1)});
-     }else{
-      s.depth=s.depth.map(v=>Math.max(0,v-Math.min(1.2,movement*.018)));
-     }
-    }
-   }
-   s.lastRect={left:r.left,top:r.top,width:r.width,height:r.height};
+   // Keep the snow physically attached to the panel during scroll, drag, and beat animation.
+   s.left=r.left;s.right=r.right;s.top=r.top;s.width=r.width;s.height=r.height;
   }
  }
  function spawn(initial=false){
-  flakes.push({x:rand(-12,w+12),y:initial?rand(0,h):rand(-35,-8),r:rand(2.2,4.1),
-   vy:rand(.72,1.55),vx:rand(-.22,.22),phase:rand(0,6.28),rot:rand(0,6.28),spin:rand(-.018,.018)});
+  flakes.push({x:rand(0,w),y:initial?rand(0,h):rand(-45,-8),r:rand(1.5,2.5),
+   vy:rand(.75,1.65),vx:rand(-.2,.2),phase:rand(0,6.28)});
  }
- for(let i=0;i<Math.min(105,Math.round(innerWidth/9));i++)spawn(true);
- function drawSnowflake(p,alpha=1){
-  ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.rot);ctx.globalAlpha=alpha;
-  ctx.strokeStyle='rgba(250,253,255,.94)';ctx.lineWidth=Math.max(1,p.r*.34);
-  ctx.lineCap='round';ctx.shadowColor='rgba(225,242,255,.72)';ctx.shadowBlur=4;
-  for(let k=0;k<6;k++){
-   const a=k*Math.PI/3,ex=Math.cos(a)*p.r*1.45,ey=Math.sin(a)*p.r*1.45;
-   ctx.beginPath();ctx.moveTo(-ex*.12,-ey*.12);ctx.lineTo(ex,ey);ctx.stroke();
-   const bx=Math.cos(a)*p.r*.82,by=Math.sin(a)*p.r*.82;
-   for(const side of [-1,1]){
-    ctx.beginPath();ctx.moveTo(bx,by);
-    ctx.lineTo(bx-Math.cos(a-side*.72)*p.r*.42,by-Math.sin(a-side*.72)*p.r*.42);ctx.stroke();
-   }
-  }
-  ctx.restore();ctx.globalAlpha=1;
- }
- function addToSurface(s,x){
-  const idx=Math.max(0,Math.min(s.bins-1,Math.floor((x-s.left)/Math.max(1,s.width)*s.bins)));
-  const mound=rand(1.2,2.1);
-  for(let k=-3;k<=3;k++){
-   const j=idx+k;if(j<0||j>=s.bins)continue;
-   const weight=[.16,.38,.7,1,.7,.38,.16][k+3];
-   s.depth[j]=Math.min(16,s.depth[j]+mound*weight);
+ for(let i=0;i<Math.min(95,Math.round(innerWidth/10));i++)spawn(true);
+ function addSnow(s,x){
+  const index=Math.max(0,Math.min(s.bins-1,Math.floor((x-s.left)/Math.max(1,s.width)*s.bins)));
+  // A broad deposit across adjacent bins makes one continuous soft snowbank.
+  const amount=rand(1.1,1.8);
+  for(let k=-4;k<=4;k++){
+   const j=index+k;if(j<0||j>=s.bins)continue;
+   const weights=[.12,.25,.48,.76,1,.76,.48,.25,.12];
+   s.depth[j]=Math.min(12,s.depth[j]+amount*weights[k+4]);
   }
  }
- function drawAccumulation(s){
-  if(!s.el.isConnected||s.width<20||s.top>h||s.top+s.el.getBoundingClientRect().height<0)return;
-  const d=s.depth;if(!d.some(v=>v>.65))return;
-  const smooth=d.map((v,i)=>d[Math.max(0,i-2)]*.1+d[Math.max(0,i-1)]*.2+v*.4+d[Math.min(d.length-1,i+1)]*.2+d[Math.min(d.length-1,i+2)]*.1);
-  const base=s.top+1;
+ function drawSnowbank(s){
+  const d=s.depth;if(!d.some(v=>v>.45)||s.width<1)return;
+  const smooth=d.map((v,i)=>(
+   d[Math.max(0,i-2)]*.10+d[Math.max(0,i-1)]*.22+v*.36+
+   d[Math.min(d.length-1,i+1)]*.22+d[Math.min(d.length-1,i+2)]*.10
+  ));
+  const base=s.top+1, step=s.width/(smooth.length-1);
   ctx.beginPath();ctx.moveTo(s.left,base);
   for(let i=0;i<smooth.length;i++){
-   const xx=s.left+i/(smooth.length-1)*s.width, yy=base-Math.max(.8,smooth[i]);
-   if(i===0)ctx.lineTo(xx,yy);else{
-    const px=s.left+(i-1)/(smooth.length-1)*s.width,py=base-Math.max(.8,smooth[i-1]);
+   const xx=s.left+i*step, yy=base-Math.max(.6,smooth[i]);
+   if(i===0)ctx.lineTo(xx,yy);
+   else{
+    const px=s.left+(i-1)*step,py=base-Math.max(.6,smooth[i-1]);
     ctx.quadraticCurveTo(px,py,(px+xx)/2,(py+yy)/2);
    }
   }
   ctx.lineTo(s.right,base);ctx.closePath();
-  const g=ctx.createLinearGradient(0,s.top-17,0,base+2);
-  g.addColorStop(0,'rgba(255,255,255,1)');g.addColorStop(.32,'rgba(250,253,255,.99)');
-  g.addColorStop(.75,'rgba(232,244,252,.95)');g.addColorStop(1,'rgba(196,222,241,.72)');
-  ctx.fillStyle=g;ctx.shadowColor='rgba(224,243,255,.78)';ctx.shadowBlur=6;ctx.fill();ctx.shadowBlur=0;
+  const gradient=ctx.createLinearGradient(0,s.top-13,0,base+1);
+  gradient.addColorStop(0,'rgba(255,255,255,.99)');
+  gradient.addColorStop(.38,'rgba(247,251,255,.98)');
+  gradient.addColorStop(.78,'rgba(226,239,249,.94)');
+  gradient.addColorStop(1,'rgba(190,216,237,.76)');
+  ctx.fillStyle=gradient;ctx.shadowColor='rgba(220,240,255,.52)';ctx.shadowBlur=4;ctx.fill();
+  ctx.shadowBlur=0;
  }
- function shakeSnow(strength=1){
-  for(const s of surfaces){
-   const r=s.el.getBoundingClientRect();
-   const total=s.depth.reduce((a,b)=>a+b,0);
-   if(total<2)continue;
-   const loss=Math.min(.9,strength*rand(.35,.78));
-   s.depth=s.depth.map(v=>v*(1-loss));
-   const count=Math.min(42,Math.max(3,Math.round(total*strength*.055)));
-   for(let i=0;i<count;i++){
-    const xx=rand(r.left,r.right);
-    debris.push({x:xx,y:r.top-rand(0,Math.max(2,Math.min(13,strength*8))),
-     vx:rand(-3.2,3.2)*strength,vy:rand(-3.5,-.7)*strength,
-     gravity:rand(.12,.2),r:rand(1.5,3.6),life:0,max:rand(48,95),rot:rand(0,6.28),spin:rand(-.12,.12)});
-   }
-  }
+ function throwSnow(s,strength){
+  const r=s.el.getBoundingClientRect(),before=s.depth.reduce((a,b)=>a+b,0);
+  if(before<3)return;
+  const loss=Math.min(.88,.25+strength*.23);
+  s.depth=s.depth.map(v=>v*(1-loss));
+  const n=Math.min(34,Math.max(3,Math.round(before*.025*strength)));
+  for(let i=0;i<n;i++)debris.push({x:rand(r.left,r.right),y:r.top-rand(0,Math.max(2,7*strength)),
+   vx:rand(-2.8,2.8)*strength,vy:rand(-3.4,-.7)*strength,gravity:rand(.13,.21),
+   r:rand(1.4,3.2),age:0,life:rand(45,85)});
  }
  function scatter(px,py){
   for(const s of surfaces){
    const r=s.el.getBoundingClientRect();
-   if(px>=r.left-14&&px<=r.right+14&&Math.abs(py-r.top)<48){
-    const before=s.depth.reduce((a,b)=>a+b,0);
-    s.depth=s.depth.map(v=>Math.max(0,v-rand(2.8,6.5)));
-    const removed=before-s.depth.reduce((a,b)=>a+b,0);
-    const pieces=Math.min(36,Math.max(4,Math.round(removed*.12)));
-    for(let i=0;i<pieces;i++)debris.push({x:rand(r.left,r.right),y:r.top-rand(0,7),
-     vx:rand(-2.8,2.8),vy:rand(-3.2,-.8),gravity:rand(.12,.2),r:rand(1.5,3.4),
-     life:0,max:rand(52,100),rot:rand(0,6.28),spin:rand(-.1,.1)});
-   }
+   if(px>=r.left-10&&px<=r.right+10&&Math.abs(py-r.top)<42)throwSnow(s,1.1);
   }
  }
  function frame(t){
   if(paused){raf=0;return}
   const dt=Math.min(2,(t-last||16.7)/16.7);last=t;
-  if(Math.random()<.003)windTarget=rand(-.65,.65);
+  if(Math.random()<.0025)windTarget=rand(-.55,.55);
   wind+=(windTarget-wind)*.012*dt;
-  updateSurfaceRects();ctx.clearRect(0,0,w,h);
-  if(flakes.length<Math.min(120,Math.round(w/8)))spawn();
+  syncRects();ctx.clearRect(0,0,w,h);
+  if(flakes.length<Math.min(110,Math.round(w/8)))spawn();
   for(let i=flakes.length-1;i>=0;i--){
-   const p=flakes[i];p.x+=(p.vx+wind+Math.sin(p.phase+t*.0007)*.2)*dt;
-   p.y+=p.vy*dt;p.rot+=p.spin*dt;
+   const p=flakes[i];p.x+=(p.vx+wind+Math.sin(p.phase+t*.0008)*.18)*dt;p.y+=p.vy*dt;
    let landed=false;
    for(const s of surfaces){
     if(p.x>=s.left&&p.x<=s.right&&p.y>=s.top-1&&p.y<=s.top+Math.max(1,p.vy*dt+1)){
-     addToSurface(s,p.x);landed=true;break;
+     addSnow(s,p.x);landed=true;break;
     }
    }
-   if(!landed)drawSnowflake(p);
-   if(landed||p.y>h+10||p.x<-35||p.x>w+35)flakes.splice(i,1);
+   // Falling flakes are soft and subtle; no star-shaped specks are drawn on panel edges.
+   if(!landed){
+    ctx.beginPath();ctx.fillStyle='rgba(248,252,255,.72)';ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fill();
+   }
+   if(landed||p.y>h+8||p.x<-25||p.x>w+25)flakes.splice(i,1);
   }
-  surfaces.forEach(drawAccumulation);
+  surfaces.forEach(drawSnowbank);
   for(let i=debris.length-1;i>=0;i--){
-   const p=debris[i];p.life+=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=p.gravity*dt;p.vx*=.994;p.rot+=p.spin*dt;
-   ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.rot);
-   ctx.fillStyle='rgba(248,252,255,'+Math.max(0,1-p.life/p.max)+')';ctx.shadowColor='rgba(225,242,255,.75)';ctx.shadowBlur=4;
-   ctx.beginPath();ctx.ellipse(0,0,p.r,p.r*.72,0,0,Math.PI*2);ctx.fill();ctx.restore();
-   if(p.life>=p.max||p.y>h+15)debris.splice(i,1);
+   const p=debris[i];p.age+=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=p.gravity*dt;p.vx*=.994;
+   ctx.beginPath();ctx.fillStyle='rgba(248,252,255,'+Math.max(0,1-p.age/p.life)+')';
+   ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fill();
+   if(p.age>=p.life||p.y>h+12)debris.splice(i,1);
   }
   raf=requestAnimationFrame(frame);
  }
- function onBeatClass(){
-  const body=document.body;
-  if(body.classList.contains('quality-extreme')&&body.classList.contains('beat-pulse')){
-   const now=performance.now();if(now-lastBeat>90){lastBeat=now;shakeSnow(1.25)}
+ function beatCheck(){
+  const body=document.body,now=performance.now();
+  if(body.classList.contains('quality-extreme')&&body.classList.contains('beat-pulse')&&now-lastBeat>85){
+   lastBeat=now;surfaces.forEach(s=>throwSnow(s,1.25));
   }
  }
- const observer=new MutationObserver(()=>{
-  if(document.body.classList.contains('quality-extreme')&&document.body.classList.contains('beat-pulse')){
-   const now=performance.now();if(now-lastBeat>100){lastBeat=now;shakeSnow(1.1)}
-  }
- });
- observer.observe(document.body,{attributes:true,attributeFilter:['class']});
- let scanTimer=setInterval(scan,700);
- window.addEventListener('scroll',scan,{passive:true,capture:true});
+ const beatObserver=new MutationObserver(beatCheck);
+ beatObserver.observe(document.body,{attributes:true,attributeFilter:['class']});
+ const mutationObserver=new MutationObserver(()=>refreshSurfaces());
+ mutationObserver.observe(document.body,{childList:true,subtree:true});
+ let refreshTimer=setInterval(refreshSurfaces,1200);
+ window.addEventListener('scroll',()=>{refreshSurfaces();syncRects()},{passive:true,capture:true});
  window.addEventListener('resize',resize,{passive:true});
  window.addEventListener('pointerdown',e=>scatter(e.clientX,e.clientY),{passive:true});
  window.addEventListener('pointermove',e=>{if(e.buttons)scatter(e.clientX,e.clientY)},{passive:true});
  document.addEventListener('visibilitychange',()=>{
   paused=document.hidden;
   if(paused){if(raf)cancelAnimationFrame(raf);raf=0}
-  else if(!raf){last=performance.now();scan();raf=requestAnimationFrame(frame)}
+  else if(!raf){refreshSurfaces();last=performance.now();raf=requestAnimationFrame(frame)}
  });
  resize();last=performance.now();raf=requestAnimationFrame(frame);
 })();
 </script>
-<script id="fiffy-new-year-fireworks-v3">
+<script id="fiffy-new-year-fireworks-v9">
 (()=>{
  'use strict';
- if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
- const c=document.createElement('canvas');c.id='fiffyFireworksCanvas';document.body.appendChild(c);
+ // Fireworks intentionally remain enabled even when the device requests reduced motion;
+ // the display is brief and infrequent, and can be disabled by the event setting.
+ const c=document.createElement('canvas');c.id='fiffyFireworksCanvas';
+ Object.assign(c.style,{position:'fixed',inset:'0',width:'100%',height:'100%',zIndex:'25000',pointerEvents:'none'});
+ document.body.appendChild(c);
  const x=c.getContext('2d',{alpha:true});if(!x)return;
- let w=0,h=0,dpr=1,rockets=[],bursts=[],raf=0,last=0,paused=document.hidden,timer=0;
- const palette=['#fff1b8','#d5efff','#f6d9ff','#ffffff'];
+ let w=0,h=0,dpr=1,rockets=[],bursts=[],raf=0,last=0,paused=document.hidden,timer=0,started=false;
+ const palette=['#fff1b8','#d5efff','#f6d9ff','#ffffff','#ffe0c2'];
  const rnd=(a,b)=>Math.random()*(b-a)+a;
- function resize(){dpr=Math.min(devicePixelRatio||1,1.2);w=innerWidth;h=innerHeight;c.width=w*dpr;c.height=h*dpr;c.style.width=w+'px';c.style.height=h+'px';x.setTransform(dpr,0,0,dpr,0,0)}
+ function resize(){
+  dpr=Math.min(devicePixelRatio||1,1.35);w=innerWidth;h=innerHeight;
+  c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);
+  c.style.width=w+'px';c.style.height=h+'px';x.setTransform(dpr,0,0,dpr,0,0);
+ }
  function launch(){
-   if(paused)return;
-   const n=Math.random()<.25?2:1;
-   for(let i=0;i<n;i++)rockets.push({x:rnd(w*.16,w*.84),y:h+5,vx:rnd(-.45,.45),vy:rnd(-8.2,-6.7),target:rnd(h*.12,h*.34),color:palette[Math.floor(Math.random()*palette.length)]});
-   if(!raf){last=performance.now();raf=requestAnimationFrame(frame)}
+  if(paused)return;
+  const n=Math.random()<.35?2:1;
+  for(let i=0;i<n;i++)rockets.push({
+   x:rnd(w*.18,w*.82),y:h+8,vx:rnd(-.38,.38),vy:rnd(-7.2,-5.9),
+   target:rnd(h*.16,h*.38),color:palette[Math.floor(Math.random()*palette.length)]
+  });
+  if(!raf){last=performance.now();raf=requestAnimationFrame(frame)}
  }
  function burst(r){
-   const a=[];const n=42;
-   for(let i=0;i<n;i++){const ang=i*Math.PI*2/n,sp=rnd(1,3);a.push({x:r.x,y:r.y,vx:Math.cos(ang)*sp,vy:Math.sin(ang)*sp,age:0,life:rnd(35,58),size:rnd(.8,1.8)})}
-   bursts.push({color:r.color,p:a});
+  const particles=[],n=48;
+  for(let i=0;i<n;i++){
+   const a=i*Math.PI*2/n,s=rnd(1.1,2.9);
+   particles.push({x:r.x,y:r.y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,
+    age:0,life:rnd(38,65),size:rnd(.9,2)});
+  }
+  bursts.push({color:r.color,particles});
  }
  function frame(t){
-   if(paused){raf=0;return}
-   const dt=Math.min(2,(t-last||16.7)/16.7);last=t;x.clearRect(0,0,w,h);
-   for(let i=rockets.length-1;i>=0;i--){const r=rockets[i];r.x+=r.vx*dt;r.y+=r.vy*dt;r.vy+=.075*dt;x.fillStyle='rgba(255,248,224,.9)';x.beginPath();x.arc(r.x,r.y,1.6,0,7);x.fill();if(r.y<=r.target){burst(r);rockets.splice(i,1)}}
-   for(let b=bursts.length-1;b>=0;b--){const q=bursts[b];for(let i=q.p.length-1;i>=0;i--){const p=q.p[i];p.age+=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=.05*dt;p.vx*=.993;x.globalAlpha=Math.max(0,1-p.age/p.life);x.fillStyle=q.color;x.beginPath();x.arc(p.x,p.y,p.size,0,7);x.fill();if(p.age>=p.life)q.p.splice(i,1)}x.globalAlpha=1;if(!q.p.length)bursts.splice(b,1)}
-   if(rockets.length||bursts.length)raf=requestAnimationFrame(frame);else{raf=0;x.clearRect(0,0,w,h)}
+  if(paused){raf=0;return}
+  const dt=Math.min(2,(t-last||16.7)/16.7);last=t;x.clearRect(0,0,w,h);
+  for(let i=rockets.length-1;i>=0;i--){
+   const r=rockets[i];r.x+=r.vx*dt;r.y+=r.vy*dt;r.vy+=.065*dt;
+   x.fillStyle='rgba(255,250,230,.95)';x.shadowColor=r.color;x.shadowBlur=7;
+   x.beginPath();x.arc(r.x,r.y,2,0,Math.PI*2);x.fill();x.shadowBlur=0;
+   if(r.y<=r.target){burst(r);rockets.splice(i,1)}
+  }
+  for(let b=bursts.length-1;b>=0;b--){
+   const q=bursts[b];
+   for(let i=q.particles.length-1;i>=0;i--){
+    const p=q.particles[i];p.age+=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;
+    p.vy+=.045*dt;p.vx*=.994;
+    x.globalAlpha=Math.max(0,1-p.age/p.life);x.fillStyle=q.color;
+    x.shadowColor=q.color;x.shadowBlur=5;
+    x.beginPath();x.arc(p.x,p.y,p.size,0,Math.PI*2);x.fill();
+    if(p.age>=p.life)q.particles.splice(i,1);
+   }
+   x.globalAlpha=1;x.shadowBlur=0;
+   if(!q.particles.length)bursts.splice(b,1);
+  }
+  if(rockets.length||bursts.length)raf=requestAnimationFrame(frame);
+  else{raf=0;x.clearRect(0,0,w,h)}
  }
- function schedule(ms){clearTimeout(timer);if(!paused)timer=setTimeout(()=>{launch();schedule(rnd(18000,28000))},ms)}
- function visibility(){paused=document.hidden;clearTimeout(timer);if(paused){if(raf)cancelAnimationFrame(raf);raf=0;rockets=[];bursts=[];x.clearRect(0,0,w,h)}else{launch();schedule(rnd(12000,18000))}}
- document.addEventListener('visibilitychange',visibility);window.addEventListener('resize',resize,{passive:true});resize();
- // First brief fireworks display shortly after page load, then occasional appearances.
- setTimeout(()=>{if(!paused){launch();schedule(rnd(18000,26000))}},1800);
+ function schedule(ms){
+  clearTimeout(timer);
+  if(!paused)timer=setTimeout(()=>{launch();schedule(rnd(19000,28000))},ms);
+ }
+ function onVisibility(){
+  paused=document.hidden;clearTimeout(timer);
+  if(paused){
+   if(raf)cancelAnimationFrame(raf);raf=0;rockets=[];bursts=[];x.clearRect(0,0,w,h);
+  }else{
+   if(!started){started=true;launch()}
+   schedule(rnd(9000,14000));
+  }
+ }
+ document.addEventListener('visibilitychange',onVisibility);
+ window.addEventListener('resize',resize,{passive:true});
+ resize();
+ // First visible display: short delay, then occasional bursts.
+ setTimeout(()=>{
+  if(!paused){started=true;launch();schedule(rnd(19000,27000))}
+ },2200);
 })();
 </script>
 
