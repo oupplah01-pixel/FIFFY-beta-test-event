@@ -4009,17 +4009,15 @@ body.quality-extreme.beat-glass-on[data-beat-intensity="high"] .fiffy-beat-hit {
  window.addEventListener('resize',()=>{resize();reset();},{passive:true});resize();reset();start();
 })();
 </script>
-<script id="fiffy-new-year-fireworks-v9">
+<script id="fiffy-new-year-fireworks-v10">
 (()=>{
  'use strict';
- // Fireworks intentionally remain enabled even when the device requests reduced motion;
- // the display is brief and infrequent, and can be disabled by the event setting.
  const c=document.createElement('canvas');c.id='fiffyFireworksCanvas';
  Object.assign(c.style,{position:'fixed',inset:'0',width:'100%',height:'100%',zIndex:'25000',pointerEvents:'none'});
  document.body.appendChild(c);
  const x=c.getContext('2d',{alpha:true});if(!x)return;
  let w=0,h=0,dpr=1,rockets=[],bursts=[],raf=0,last=0,paused=document.hidden,timer=0,started=false;
- const palette=['#fff1b8','#d5efff','#f6d9ff','#ffffff','#ffe0c2'];
+ const palette=['#fff1b8','#d5efff','#f6d9ff','#ffffff','#ffe0c2','#ffd1df','#c8ffe2'];
  const rnd=(a,b)=>Math.random()*(b-a)+a;
  function resize(){
   dpr=Math.min(devicePixelRatio||1,1.35);w=innerWidth;h=innerHeight;
@@ -4028,67 +4026,61 @@ body.quality-extreme.beat-glass-on[data-beat-intensity="high"] .fiffy-beat-hit {
  }
  function launch(){
   if(paused)return;
-  const n=Math.random()<.35?2:1;
+  const n=Math.random()<.62?2:(Math.random()<.5?3:1);
   for(let i=0;i<n;i++)rockets.push({
-   x:rnd(w*.18,w*.82),y:h+8,vx:rnd(-.38,.38),vy:rnd(-7.2,-5.9),
-   target:rnd(h*.16,h*.38),color:palette[Math.floor(Math.random()*palette.length)]
+   x:rnd(w*.14,w*.86),y:h+10,vx:rnd(-.45,.45),vy:rnd(-8.2,-6.8),
+   target:rnd(h*.13,h*.43),color:palette[Math.floor(Math.random()*palette.length)],age:0
   });
   if(!raf){last=performance.now();raf=requestAnimationFrame(frame)}
  }
  function burst(r){
-  const particles=[],n=76;
+  const particles=[],n=112;
   for(let i=0;i<n;i++){
-   const a=i*Math.PI*2/n,s=rnd(2.0,4.6);
-   particles.push({x:r.x,y:r.y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,
-    age:0,life:rnd(58,92),size:rnd(1.35,2.5)});
+   const a=i*Math.PI*2/n+rnd(-.025,.025),speed=rnd(2.1,5.3);
+   particles.push({x:r.x,y:r.y,vx:Math.cos(a)*speed,vy:Math.sin(a)*speed,
+    age:0,life:rnd(72,112),size:rnd(1.5,2.8)});
   }
-  bursts.push({color:r.color,particles});
+  bursts.push({color:r.color,particles,flash:9,x:r.x,y:r.y});
  }
  function frame(t){
   if(paused){raf=0;return}
   const dt=Math.min(2,(t-last||16.7)/16.7);last=t;x.clearRect(0,0,w,h);
   for(let i=rockets.length-1;i>=0;i--){
-   const r=rockets[i];r.x+=r.vx*dt;r.y+=r.vy*dt;r.vy+=.065*dt;
-   x.fillStyle='rgba(255,250,230,.95)';x.shadowColor=r.color;x.shadowBlur=7;
-   x.beginPath();x.arc(r.x,r.y,2,0,Math.PI*2);x.fill();x.shadowBlur=0;
-   if(r.y<=r.target){burst(r);rockets.splice(i,1)}
+   const r=rockets[i];r.x+=r.vx*dt;r.y+=r.vy*dt;r.vy+=.045*dt;r.age+=dt;
+   x.fillStyle='rgba(255,250,230,.98)';x.shadowColor=r.color;x.shadowBlur=11;
+   x.beginPath();x.arc(r.x,r.y,2.6,0,Math.PI*2);x.fill();x.shadowBlur=0;
+   // Burst at the apex or when the rocket reaches its target height.
+   if(r.y<=r.target||r.vy>=-.15||r.age>150){burst(r);rockets.splice(i,1)}
   }
   for(let b=bursts.length-1;b>=0;b--){
    const q=bursts[b];
+   if(q.flash>0){x.globalAlpha=Math.min(1,q.flash/9)*.8;x.fillStyle='#fff';x.shadowColor=q.color;x.shadowBlur=22;x.beginPath();x.arc(q.x,q.y,5+(9-q.flash)*1.2,0,Math.PI*2);x.fill();q.flash-=dt;x.shadowBlur=0}
    for(let i=q.particles.length-1;i>=0;i--){
     const p=q.particles[i];p.age+=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;
-    p.vy+=.045*dt;p.vx*=.994;
-    x.globalAlpha=Math.max(0,1-p.age/p.life);x.fillStyle=q.color;
-    x.shadowColor=q.color;x.shadowBlur=9;
+    p.vy+=.052*dt;p.vx*=.992;
+    x.globalAlpha=Math.max(0,1-p.age/p.life);x.fillStyle=q.color;x.shadowColor=q.color;x.shadowBlur=12;
     x.beginPath();x.arc(p.x,p.y,p.size,0,Math.PI*2);x.fill();
     if(p.age>=p.life)q.particles.splice(i,1);
    }
    x.globalAlpha=1;x.shadowBlur=0;
-   if(!q.particles.length)bursts.splice(b,1);
+   if(!q.particles.length&&q.flash<=0)bursts.splice(b,1);
   }
+  x.globalAlpha=1;x.shadowBlur=0;
   if(rockets.length||bursts.length)raf=requestAnimationFrame(frame);
   else{raf=0;x.clearRect(0,0,w,h)}
  }
  function schedule(ms){
   clearTimeout(timer);
-  if(!paused)timer=setTimeout(()=>{launch();schedule(rnd(19000,28000))},ms);
+  if(!paused)timer=setTimeout(()=>{launch();schedule(rnd(6500,10500))},ms);
  }
  function onVisibility(){
   paused=document.hidden;clearTimeout(timer);
-  if(paused){
-   if(raf)cancelAnimationFrame(raf);raf=0;rockets=[];bursts=[];x.clearRect(0,0,w,h);
-  }else{
-   if(!started){started=true;launch()}
-   schedule(rnd(9000,14000));
-  }
+  if(paused){if(raf)cancelAnimationFrame(raf);raf=0;rockets=[];bursts=[];x.clearRect(0,0,w,h)}
+  else{if(!started){started=true;launch()}schedule(rnd(3500,6000))}
  }
  document.addEventListener('visibilitychange',onVisibility);
- window.addEventListener('resize',resize,{passive:true});
- resize();
- // First visible display: short delay, then occasional bursts.
- setTimeout(()=>{
-  if(!paused){started=true;launch();schedule(rnd(19000,27000))}
- },2200);
+ window.addEventListener('resize',resize,{passive:true});resize();
+ setTimeout(()=>{if(!paused){started=true;launch();schedule(rnd(3500,6000))}},900);
 })();
 </script>
 
